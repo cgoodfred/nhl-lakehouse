@@ -67,11 +67,43 @@ for path in /var/lib/rancher/k3s /srv/spark /srv/models; do
 done
 ```
 
+## Phases 3 and 4 — NVIDIA driver and container runtime
+
+- [x] Confirm that Ubuntu recommends the 620 open driver for this RTX 5070.
+- [x] Simulate both package installs on the host and verify NVIDIA's signed APT index.
+- [ ] Install the driver and toolkit, then reboot with Secure Boot enabled.
+- [ ] Verify the signed driver, GPU memory, container runtime and CDI device list.
+
+The [host installer](../scripts/cgdesk1-gpu.sh) is staged at
+`/home/cgood/cgdesk1-gpu.sh`. It targets this Ubuntu AMD64 host. It uses
+[Ubuntu's precompiled kernel modules](https://ubuntu.com/server/docs/how-to/graphics/install-nvidia-drivers/)
+and [NVIDIA's stable toolkit repository](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+The preflight on 2026-12-30 resolved driver 620.85.02 and toolkit 1.20.3-1.
+APT resolves package updates again during installation.
+
+Run on `cgdesk1`. The default check uses temporary files for the NVIDIA
+repository. The install step adds the repository with a dedicated keyring,
+installs the packages and checks the kernel module signer. The reboot ends
+the SSH session.
+
+```sh
+bash /home/cgood/cgdesk1-gpu.sh --check
+sudo /bin/bash /home/cgood/cgdesk1-gpu.sh --install && sudo reboot
+```
+
+After reconnecting, run `bash /home/cgood/cgdesk1-gpu.sh --verify` and the
+[storage checks](#post-reboot-checks). Expect `nvidia-smi` to report the RTX
+5070 and `nvidia-ctk cdi list` to include an NVIDIA GPU. If the device list
+is empty, check `sudo journalctl -b -u nvidia-cdi-refresh.service` and
+[NVIDIA's CDI troubleshooting guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html).
+
+Leave containerd configuration to the K3s agent. On first startup,
+[K3s detects the installed NVIDIA runtime](https://docs.k3s.io/advanced#nvidia-container-runtime).
+After joining, confirm that the generated configuration includes the runtime
+and run a GPU test pod once the device plugin advertises the resource.
+
 ## Remaining rollout
 
-- [ ] Install Ubuntu's signed NVIDIA driver with Secure Boot enabled.
-      Reboot and verify the GPU and available memory with `nvidia-smi`.
-- [ ] Install NVIDIA Container Toolkit before starting the K3s agent.
 - [ ] Check K3s version compatibility with the control plane. Register
       `cgdesk1` as an agent with a compute label and a `NoSchedule` taint.
       Verify node readiness, pod DNS, registry access and monitoring coverage.
