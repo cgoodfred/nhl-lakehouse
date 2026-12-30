@@ -1,9 +1,8 @@
 # Adding cgdesk1 to K3s
 
 As of 2026-12-30, the [live cluster](architecture.md#kubernetes-topology)
-has three Pi nodes. The operator approved the storage layout below. The
-host preparation script passed its unprivileged checks on `cgdesk1`.
-Applying the changes and verifying the mounts are still pending.
+has three Pi nodes. The operator approved the storage layout below.
+Host preparation is in progress on `cgdesk1`.
 
 ## Placement
 
@@ -32,8 +31,8 @@ mount them by UUID and leave the remaining extents available for growth.
 | `sparkscratch` | `/srv/spark` | 128 GiB | Disposable Spark shuffle and spill files |
 | `modeldata` | `/srv/models` | 256 GiB | Persistent model downloads |
 
-The three new volumes require 512 GiB of free extents. The expected
-remainder is about 339 GiB. Record the actual `VFree` from `sudo vgs`
+The three new volumes require 512 GiB of the original 850.82 GiB free.
+The expected remainder is 338.82 GiB. Record the actual `VFree` from `sudo vgs`
 after setup. All volumes share one physical drive. SeaweedFS remains
 the durable store for raw NHL data and Iceberg tables.
 
@@ -41,9 +40,16 @@ the durable store for raw NHL data and Iceberg tables.
 
 - [x] Verify the wired address, hostname, root device and API connectivity.
 - [x] Confirm the current Spark image includes Linux AMD64 and ARM64 builds.
-- [ ] Verify LVM free space and apply the approved layout.
+- [x] Verify LVM free space and allocate the 128 GiB `k3sdata` volume.
+- [ ] Finish allocating the volumes, create the filesystems and mount them by UUID.
 - [ ] Verify all four hostnames on `cgdesk1`, check that swap is disabled
       and confirm each mount before and after the next reboot.
+
+The first run stopped after allocating `k3sdata` and before formatting it.
+The corrected script uses `wipefs --no-act --noheadings --output TYPE`
+to inspect signatures. It can resume on that specific unformatted volume
+after checking its device ID, LVM tag, size and usage. Leave the allocation
+in place. Existing tagged ext4 filesystems are preserved.
 
 The setup script is staged on the server. From an SSH session
 on `cgdesk1`, the first command checks the privileged LVM inventory. The
