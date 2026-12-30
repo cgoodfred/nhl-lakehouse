@@ -25,11 +25,19 @@ if [[ $mode == --verify ]]; then
         getent ahostsv4 "$node" | awk 'NR==1 {print $3, $1}'
     done
     nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
-    nvidia-container-runtime --version
+    command -v nvidia-container-runtime || stop "NVIDIA Container Runtime missing."
     nvidia-ctk --version
     devices=$(nvidia-ctk cdi list)
     printf '%s\n' "$devices"
     grep -q 'nvidia.com/gpu=' <<< "$devices" || stop "Check nvidia-cdi-refresh.service."
+    # Even --version delegates to a low-level runtime. K3s supplies its own
+    # runtime path to containerd, which can differ from the login shell's PATH.
+    if command -v runc >/dev/null || command -v crun >/dev/null; then
+        nvidia-container-runtime --version
+    else
+        printf 'No runc or crun on the host PATH. Skipping the standalone runtime check.\n'
+    fi
+    printf 'Host GPU and CDI checks passed. Verify container access separately with a K3s GPU pod.\n'
     exit 0
 fi
 
@@ -92,5 +100,7 @@ apt-get --no-remove --no-install-recommends -y install "${driver[@]}" "${toolkit
 signer=$(modinfo -k "$kernel" -F signer nvidia)
 [[ -n $signer ]] || stop "No NVIDIA module signer found for $kernel."
 printf 'NVIDIA kernel module signer: %s\n' "$signer"
-command -v nvidia-smi nvidia-ctk nvidia-container-runtime
+for tool in nvidia-smi nvidia-ctk nvidia-container-runtime; do
+    command -v "$tool" || stop "Missing executable: $tool"
+done
 printf 'Packages installed. Reboot cgdesk1, then run this script with --verify.\n'

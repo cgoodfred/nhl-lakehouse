@@ -1,8 +1,8 @@
 # Adding cgdesk1 to K3s
 
 As of 2026-12-30, the [live cluster](architecture.md#kubernetes-topology)
-has three Pi nodes. Storage, swap and hostname setup are complete on
-`cgdesk1`. It remains a standalone host pending GPU setup and the K3s join.
+has three Pi nodes. Storage, swap, hostname and GPU host checks passed on
+`cgdesk1` after reboot. It remains a standalone host pending the K3s join.
 
 ## Placement
 
@@ -42,7 +42,7 @@ the durable store for raw NHL data and Iceberg tables.
 - [x] Confirm the current Spark image includes Linux AMD64 and ARM64 builds.
 - [x] Verify LVM capacity, allocate all three volumes and mount them by UUID.
 - [x] Verify all four hostname mappings on `cgdesk1` and confirm swap is disabled.
-- [ ] Repeat the checks below after the NVIDIA driver reboot to confirm persistence.
+- [x] Confirm all three mount UUIDs, disabled swap and hostname mappings after reboot.
 
 The first run stopped before formatting `k3sdata`. The corrected script
 verified the interrupted allocation and reused it. The setup script
@@ -71,8 +71,12 @@ done
 
 - [x] Confirm that Ubuntu recommends the 620 open driver for this RTX 5070.
 - [x] Simulate both package installs on the host and verify NVIDIA's signed APT index.
-- [ ] Install the driver and toolkit, then reboot with Secure Boot enabled.
-- [ ] Verify the signed driver, GPU memory, container runtime and CDI device list.
+- [x] Install the driver and toolkit, then reboot with Secure Boot enabled.
+- [x] Verify the signed driver, GPU memory, runtime binary and CDI device list.
+
+The active NVIDIA module is signed by Canonical. Driver 620.85.02 reports
+12,227 MiB on the RTX 5070. Toolkit 1.20.3-1 exposes one GPU through CDI.
+The index, GPU UUID and `all` entries refer to that same device.
 
 The [host installer](../scripts/cgdesk1-gpu.sh) is staged at
 `/home/cgood/cgdesk1-gpu.sh`. It targets this Ubuntu AMD64 host. It uses
@@ -97,6 +101,12 @@ After reconnecting, run `bash /home/cgood/cgdesk1-gpu.sh --verify` and the
 is empty, check `sudo journalctl -b -u nvidia-cdi-refresh.service` and
 [NVIDIA's CDI troubleshooting guide](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html).
 
+The [NVIDIA runtime](https://github.com/NVIDIA/nvidia-container-toolkit/blob/main/cmd/nvidia-container-runtime/README.md)
+invokes a low-level runtime even for `--version`. Before the join, neither
+`runc` nor `crun` was on the host PATH. A temporary copy of Ubuntu's `runc`
+confirmed the version check works. The verifier skips that standalone check
+when both binaries are absent and still requires successful CDI discovery.
+
 Leave containerd configuration to the K3s agent. On first startup,
 [K3s detects the installed NVIDIA runtime](https://docs.k3s.io/advanced#nvidia-container-runtime).
 After joining, confirm that the generated configuration includes the runtime
@@ -107,7 +117,8 @@ and run a GPU test pod once the device plugin advertises the resource.
 - [ ] Check K3s version compatibility with the control plane. Register
       `cgdesk1` as an agent with a compute label and a `NoSchedule` taint.
       Verify node readiness, pod DNS, registry access and monitoring coverage.
-- [ ] Configure the GPU device plugin and confirm a test pod can use one GPU.
+- [ ] Verify the NVIDIA runtime in K3s containerd, configure the GPU device
+      plugin and confirm a pod requesting one GPU can run `nvidia-smi`.
 - [ ] Add matching placement rules for Spark drivers and executors in the
       [Argo templates](../workflows/templates/) and [standalone manifests](../spark/k8s/).
       Mount writable scratch storage and verify Spark uses it during a shuffle.
