@@ -139,7 +139,25 @@ and retirement steps.
 
 ## Kubernetes topology
 
-Three namespaces:
+The live K3s cluster has three ARM64 Raspberry Pi 5 nodes. `pi-master`
+runs the control plane and workloads. `pi-node-one` and `pi-node-two` are
+workers. The SeaweedFS components stay on their assigned Pi hosts.
+
+### Planned compute worker
+
+`cgdesk1` is a standalone AMD64 Ubuntu server. The plan is to join it as a
+fourth node for CPU-based Spark processing and GPU-based local inference.
+The [compute worker rollout](cgdesk1-compute-worker.md) tracks host
+preparation, storage allocation, the K3s join and workload verification.
+
+Spark drivers and executors will use the Ryzen CPU and local NVMe scratch
+space. Reads and writes to the bronze and warehouse buckets will still
+cross the LAN to SeaweedFS. The inference service will use the RTX 5070
+and its own model volume. Neither workload has moved yet.
+
+### Lakehouse namespaces
+
+Three namespaces support this repo's workloads:
 
 - **`lakehouse`** — data platform. SeaweedFS, Lakekeeper (+Postgres), Argo Workflows (+Postgres), Spark Operator + SparkApplication CRs, viz Deployment + Traefik IngressRoute, ingest backfill Jobs.
 - **`ci`** — self-hosted GitHub runner. Broad RBAC into `lakehouse` so it can `tofu apply` there.
