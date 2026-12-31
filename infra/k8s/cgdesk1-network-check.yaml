@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cgdesk1-network-check
+  namespace: default
+spec:
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  activeDeadlineSeconds: 600
+  nodeSelector:
+    kubernetes.io/hostname: cgdesk1
+    cluster.cgood.dev/compute: "true"
+  tolerations:
+    - key: cluster.cgood.dev/compute
+      value: "true"
+      effect: NoSchedule
+  containers:
+    - name: network-check
+      # Test GHCR and cross-node connectivity without submitting a Spark job.
+      image: ghcr.io/cgoodfred/nhl-lakehouse/spark:d079e2ec54ebe8e4023810ce05e13a6d6ba1d452
+      imagePullPolicy: Always
+      command: ["python3", "-c"]
+      args:
+        - |
+          import platform
+          import socket
+          assert platform.machine() == "x86_64"
+          for service, port in [
+              ("kubernetes.default", 443),
+              ("lakekeeper.lakehouse", 8181),
+              ("seaweedfs-s3.lakehouse", 8333),
+          ]:
+              with socket.create_connection((service, port), timeout=10) as conn:
+                  print(service, conn.getpeername())
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]

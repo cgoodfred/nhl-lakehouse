@@ -204,6 +204,10 @@ locals {
           action = "upsert"
         }]
       }
+      # Keep the agent's node name when telemetry crosses the shared gateway.
+      "resourcedetection/env" = {
+        override = false
+      }
       "filter/metric_allowlist" = {
         error_mode = "propagate"
         metric_conditions = [
@@ -453,6 +457,12 @@ resource "helm_release" "monitoring_otel_agent" {
     yamlencode({
       fullnameOverride = "monitoring-otel-agent"
       mode             = "daemonset"
+      tolerations = [{
+        key      = "cluster.cgood.dev/compute"
+        operator = "Equal"
+        value    = "true"
+        effect   = "NoSchedule"
+      }]
       image = {
         repository = "otel/opentelemetry-collector-contrib"
         tag        = "0.159.0"

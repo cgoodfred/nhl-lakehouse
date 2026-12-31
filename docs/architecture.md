@@ -116,18 +116,18 @@ continues to use the separate client-credentials flow above.
 
 ## Observability
 
-An OpenTelemetry Collector DaemonSet collects container logs plus selected
-kubelet pod-resource telemetry on every node. A single Collector gateway
-receives OTLP, collects Kubernetes events, and scrapes annotated workloads,
+An OpenTelemetry Collector DaemonSet collects container logs and selected
+kubelet pod metrics on all four nodes. The shared gateway preserves the
+source node labels, collects Kubernetes events, and scrapes annotated workloads,
 CoreDNS, SeaweedFS, and Lakekeeper. Node exporter is the sole host-metric source
 and kube-state-metrics is the sole Kubernetes object-state source. The gateway
 applies an explicit operational metric allowlist before routing metrics to
 Mimir; logs go to Loki and traces to Tempo. Grafana provisions all three data
 sources plus the external Alertmanager, and Keycloak protects the public UI.
 
-The backends are intentionally single-replica/monolithic for this three-node
-personal cluster. SeaweedFS holds durable telemetry blocks; small local-path
-PVCs hold WAL, cache, and UI state. Kube-state-metrics, node exporter, and one
+The backends run as single replicas on the Pis. SeaweedFS holds durable
+telemetry blocks. Small local-path PVCs hold WAL, cache, and UI state.
+Kube-state-metrics, node exporter, and one
 exporter for each platform Postgres database cover the infrastructure signals
 that are not emitted as OTLP.
 
@@ -139,7 +139,30 @@ and retirement steps.
 
 ## Kubernetes topology
 
-Three namespaces:
+The live K3s cluster has three ARM64 Raspberry Pi 5 nodes and one AMD64
+Ubuntu worker running `v1.37.4+k3s1` as of 2026-12-31.
+`pi-master` runs the single control plane
+with a local SQLite datastore and also hosts workloads. `pi-node-one` and
+`pi-node-two` are workers. The SeaweedFS components stay on their assigned
+Pi hosts. See the [upgrade record and backup locations](cgdesk1-compute-worker.md#pi-cluster-upgrade).
+
+### Dedicated compute worker
+
+`cgdesk1` joined as a K3s agent at `192.168.1.93`. Its compute label selects
+the worker and its `NoSchedule` taint keeps ordinary pods on the Pis. The
+NVIDIA device plugin advertises one RTX 5070 as `nvidia.com/gpu`. A test
+pod successfully requested that GPU using the `nvidia` RuntimeClass.
+See the [compute worker rollout](cgdesk1-compute-worker.md) for placement
+rules, storage allocation and verification steps.
+
+Spark drivers and executors will use the Ryzen CPU and local NVMe scratch
+space. Reads and writes to the bronze and warehouse buckets will still
+cross the LAN to SeaweedFS. The inference service will use the RTX 5070
+and its own model volume. Neither workload has moved yet.
+
+### Lakehouse namespaces
+
+Three namespaces support this repo's workloads:
 
 - **`lakehouse`** — data platform. SeaweedFS, Lakekeeper (+Postgres), Argo Workflows (+Postgres), Spark Operator + SparkApplication CRs, viz Deployment + Traefik IngressRoute, ingest backfill Jobs.
 - **`ci`** — self-hosted GitHub runner. Broad RBAC into `lakehouse` so it can `tofu apply` there.
@@ -182,4 +205,6 @@ Short version of "why this stack for a one-person Pi cluster":
 - **OpenTofu with K8s Secret backend** — no external state store, no cloud dependency; self-hosted runner shares state cleanly.
 - **LGTM + OpenTelemetry over Prometheus-only monitoring** — one telemetry path for metrics, logs, and traces, with monolithic backends sized for the Pi cluster rather than a production-scale distributed deployment.
 
-The whole stack is chosen so it fits inside 10 CPU / 32Gi across 3 Raspberry Pi 5s with room for future features.
+The lakehouse namespace retains its 10 CPU / 32 GiB quota after the compute
+worker joined. The [worker rollout](cgdesk1-compute-worker.md) tracks the
+Spark placement and benchmarking work.
