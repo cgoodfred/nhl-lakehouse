@@ -454,7 +454,7 @@ resource "kubernetes_deployment" "github_runner" {
 
         container {
           name  = "runner"
-          image = "myoung34/github-runner:2.337.0-ubuntu-jammy"
+          image = "myoung34/github-runner:2.338.2-ubuntu-jammy"
 
           env {
             name  = "REPO_URL"
