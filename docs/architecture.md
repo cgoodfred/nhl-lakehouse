@@ -139,9 +139,11 @@ and retirement steps.
 
 ## Kubernetes topology
 
-The live K3s cluster has three ARM64 Raspberry Pi 5 nodes. `pi-master`
-runs the control plane and workloads. `pi-node-one` and `pi-node-two` are
-workers. The SeaweedFS components stay on their assigned Pi hosts.
+The live K3s cluster has three ARM64 Raspberry Pi 5 nodes running
+`v1.37.4+k3s1` as of 2026-12-30. `pi-master` runs the single control plane
+with a local SQLite datastore and also hosts workloads. `pi-node-one` and
+`pi-node-two` are workers. The SeaweedFS components stay on their assigned
+Pi hosts. See the [upgrade record and backup locations](cgdesk1-compute-worker.md#pi-cluster-upgrade).
 
 ### Planned compute worker
 

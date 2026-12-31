@@ -112,9 +112,42 @@ Leave containerd configuration to the K3s agent. On first startup,
 After joining, confirm that the generated configuration includes the runtime
 and run a GPU test pod once the device plugin advertises the resource.
 
+## Pi cluster upgrade
+
+On 2026-12-30, the K3s stable and latest channels both selected
+[`v1.37.4+k3s1`](https://docs.k3s.io/release-notes/v1.37.X).
+The [manual upgrade](https://docs.k3s.io/upgrades/manual) preserved each
+node's systemd settings. Each round replaced the verified ARM64 binary
+on `pi-master`, then `pi-node-one`, then `pi-node-two`.
+
+| Round | Verified on all three nodes |
+| --- | --- |
+| Starting version | `v1.33.6+k3s1` |
+| 1 | `v1.33.13+k3s2` |
+| 2 | `v1.34.13+k3s1` |
+| 3 | `v1.35.12+k3s1` |
+| 4 | `v1.36.8+k3s1` |
+| 5 | `v1.37.4+k3s1` |
+
+The final checks confirmed three Ready nodes, containerd `2.3.8-k3s1`,
+14 bound volume claims, seven Traefik routes and a healthy Kubernetes API.
+The dashboard and `/_stcore/health` both returned HTTP 200. The next
+scheduled pipeline run will exercise Argo and Spark on the upgraded cluster.
+
+Before each round, each Pi saved its previous binary, service files and
+configuration in a root-only directory under
+`/var/backups/k3s/upgrade-20261230/before-<version>/`. On `pi-master`,
+each directory also contains an integrity-checked SQLite snapshot in
+`db/state.db` and the matching server token. Keep the token with the
+[datastore backup](https://docs.k3s.io/datastore/backup-restore) and
+protect both as secrets. These are local recovery copies on the same
+disks as the live installations. Application volume contents are outside
+their scope.
+
 ## Remaining rollout
 
-- [ ] Check K3s version compatibility with the control plane. Register
+- [x] Upgrade the existing cluster to the stable K3s release.
+- [ ] Match the AMD64 agent version to the live control plane. Register
       `cgdesk1` as an agent with a compute label and a `NoSchedule` taint.
       Verify node readiness, pod DNS, registry access and monitoring coverage.
 - [ ] Verify the NVIDIA runtime in K3s containerd, configure the GPU device
