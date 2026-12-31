@@ -1,8 +1,8 @@
 # Adding cgdesk1 to K3s
 
 As of 2026-12-31, the [live cluster](architecture.md#kubernetes-topology)
-has three Pi nodes. Storage, swap, hostname and GPU host checks passed on
-`cgdesk1` after reboot. It remains a standalone host pending the K3s join.
+has three Pi nodes and one AMD64 worker. All four nodes were Ready on
+`v1.37.4+k3s1` after the join. Both test pods succeeded and were removed.
 
 ## Placement
 
@@ -11,7 +11,7 @@ has three Pi nodes. Storage, swap, hostname and GPU host checks passed on
 | `pi-master` | `192.168.1.90` | ARM64 control plane | SeaweedFS master |
 | `pi-node-one` | `192.168.1.91` | ARM64 worker | SeaweedFS filer |
 | `pi-node-two` | `192.168.1.92` | ARM64 worker | SeaweedFS volume server |
-| `cgdesk1` | `192.168.1.93` | Planned AMD64 worker | Spark drivers and executors, local inference |
+| `cgdesk1` | `192.168.1.93` | AMD64 compute worker | Reserved for Spark and local inference |
 
 The Ubuntu 26.04 server has a Ryzen 7 9800X3D (8 cores, 16 threads),
 about 29 GiB of usable RAM, an RTX 5070, a 1 TB Lexar NM790 NVMe drive
@@ -146,8 +146,8 @@ their scope.
 
 ## Phase 5 — K3s agent
 
-The [join script](../scripts/cgdesk1-join.sh) and verified AMD64 artifacts
-are staged on `cgdesk1`. It checks the three mounts, swap, wired address,
+The [join script](../scripts/cgdesk1-join.sh) installed and enabled
+`k3s-agent` on `cgdesk1`. It checks the three mounts, swap, wired address,
 CDI, the cluster CA fingerprint and both SHA-256 digests before installation.
 The pinned [K3s release](https://github.com/k3s-io/k3s/releases/tag/v1.37.4%2Bk3s1)
 must match the control plane. Review the version, hashes and CA before
@@ -173,9 +173,16 @@ before retrying. The script refuses to overwrite existing K3s configuration.
 
 The agent registers with label `cluster.cgood.dev/compute=true` and taint
 `cluster.cgood.dev/compute=true:NoSchedule`. Workloads targeting this node
-need both a selector and a matching toleration. Node exporter already
-tolerates the taint. The [OpenTelemetry agent](../infra/monitoring-otel.tf)
-gets a matching toleration through the infrastructure deployment.
+use a selector and a matching toleration. After registration, the worker
+received pod CIDR `10.42.2.0/24`. The kubelet reported 124.9 GiB of image
+storage after a transient zero-capacity warning at startup. The network
+test pulled the AMD64 Spark image and reached all three services below.
+
+Mimir reported node exporter up at `192.168.1.93:9100` and one allocatable
+GPU via kube-state-metrics. At join time the OpenTelemetry agent covered
+only the Pis. After deploying the [agent toleration](../infra/monitoring-otel.tf)
+through CI, verify four Ready agent pods and check logs and kubelet metrics
+for `cgdesk1`.
 
 From the operator's checkout, verify the node and run the network test.
 It pulls a pinned Spark image from GHCR and uses Python to test DNS and
@@ -201,6 +208,11 @@ Zero desired pods is expected before registration. The plugin uses K3s's
 `nvidia` RuntimeClass and the kubelet device-plugin directory. The CI
 runner does not need write access to `kube-system`.
 
+The GPU test requested one `nvidia.com/gpu` and ran `nvidia-smi` on
+`cgdesk1`. It exited successfully with one NVIDIA GeForce RTX 5070,
+driver 620.85.02 and 12,227 MiB of memory. The GPU was free after cleanup.
+Model inference remains a separate test.
+
 For a fresh cluster, create the plugin with
 `kubectl create -f infra/k8s/nvidia-device-plugin.yaml`. After registration,
 expect one Ready plugin, one allocatable GPU and one RTX 5070 in the
@@ -218,10 +230,11 @@ kubectl -n default delete pod cgdesk1-gpu-check
 ## Remaining rollout
 
 - [x] Upgrade the existing cluster to the stable K3s release.
-- [ ] Match the AMD64 agent version to the live control plane. Register
+- [x] Match the AMD64 agent version to the live control plane. Register
       `cgdesk1` as an agent with a compute label and a `NoSchedule` taint.
-      Verify node readiness, pod DNS, registry access and monitoring coverage.
-- [ ] Verify the NVIDIA runtime in K3s containerd, configure the GPU device
+      Verify node readiness, pod DNS, registry access and host metrics.
+- [ ] Deploy and verify OpenTelemetry agent coverage on the compute worker.
+- [x] Verify the NVIDIA runtime in K3s containerd, configure the GPU device
       plugin and confirm a pod requesting one GPU can run `nvidia-smi`.
 - [ ] Add matching placement rules for Spark drivers and executors in the
       [Argo templates](../workflows/templates/) and [standalone manifests](../spark/k8s/).

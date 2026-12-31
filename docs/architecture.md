@@ -117,7 +117,7 @@ continues to use the separate client-credentials flow above.
 ## Observability
 
 An OpenTelemetry Collector DaemonSet collects container logs plus selected
-kubelet pod-resource telemetry on every node. A single Collector gateway
+kubelet pod-resource telemetry on nodes where the agent runs. A single Collector gateway
 receives OTLP, collects Kubernetes events, and scrapes annotated workloads,
 CoreDNS, SeaweedFS, and Lakekeeper. Node exporter is the sole host-metric source
 and kube-state-metrics is the sole Kubernetes object-state source. The gateway
@@ -125,8 +125,8 @@ applies an explicit operational metric allowlist before routing metrics to
 Mimir; logs go to Loki and traces to Tempo. Grafana provisions all three data
 sources plus the external Alertmanager, and Keycloak protects the public UI.
 
-The backends are intentionally single-replica/monolithic for this three-node
-personal cluster. SeaweedFS holds durable telemetry blocks; small local-path
+The backends run as single replicas on the Pis. SeaweedFS holds durable
+telemetry blocks. Small local-path
 PVCs hold WAL, cache, and UI state. Kube-state-metrics, node exporter, and one
 exporter for each platform Postgres database cover the infrastructure signals
 that are not emitted as OTLP.
@@ -139,18 +139,21 @@ and retirement steps.
 
 ## Kubernetes topology
 
-The live K3s cluster has three ARM64 Raspberry Pi 5 nodes running
-`v1.37.4+k3s1` as of 2026-12-30. `pi-master` runs the single control plane
+The live K3s cluster has three ARM64 Raspberry Pi 5 nodes and one AMD64
+Ubuntu worker running `v1.37.4+k3s1` as of 2026-12-31.
+`pi-master` runs the single control plane
 with a local SQLite datastore and also hosts workloads. `pi-node-one` and
 `pi-node-two` are workers. The SeaweedFS components stay on their assigned
 Pi hosts. See the [upgrade record and backup locations](cgdesk1-compute-worker.md#pi-cluster-upgrade).
 
-### Planned compute worker
+### Dedicated compute worker
 
-`cgdesk1` is a standalone AMD64 Ubuntu server. The plan is to join it as a
-fourth node for CPU-based Spark processing and GPU-based local inference.
-The [compute worker rollout](cgdesk1-compute-worker.md) tracks host
-preparation, storage allocation, the K3s join and workload verification.
+`cgdesk1` joined as a K3s agent at `192.168.1.93`. Its compute label selects
+the worker and its `NoSchedule` taint keeps ordinary pods on the Pis. The
+NVIDIA device plugin advertises one RTX 5070 as `nvidia.com/gpu`. A test
+pod successfully requested that GPU using the `nvidia` RuntimeClass.
+See the [compute worker rollout](cgdesk1-compute-worker.md) for placement
+rules, storage allocation and verification steps.
 
 Spark drivers and executors will use the Ryzen CPU and local NVMe scratch
 space. Reads and writes to the bronze and warehouse buckets will still
