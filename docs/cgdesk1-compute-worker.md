@@ -1,6 +1,6 @@
 # Adding cgdesk1 to K3s
 
-As of 2026-12-30, the [live cluster](architecture.md#kubernetes-topology)
+As of 2026-12-31, the [live cluster](architecture.md#kubernetes-topology)
 has three Pi nodes. Storage, swap, hostname and GPU host checks passed on
 `cgdesk1` after reboot. It remains a standalone host pending the K3s join.
 
@@ -143,6 +143,77 @@ each directory also contains an integrity-checked SQLite snapshot in
 protect both as secrets. These are local recovery copies on the same
 disks as the live installations. Application volume contents are outside
 their scope.
+
+## Phase 5 — K3s agent
+
+The [join script](../scripts/cgdesk1-join.sh) and verified AMD64 artifacts
+are staged on `cgdesk1`. It checks the three mounts, swap, wired address,
+CDI, the cluster CA fingerprint and both SHA-256 digests before installation.
+The pinned [K3s release](https://github.com/k3s-io/k3s/releases/tag/v1.37.4%2Bk3s1)
+must match the control plane. Review the version, hashes and CA before
+reusing these instructions on a rebuilt cluster.
+
+For a fresh install, stage the files from the operator's checkout. The
+[bootstrap token](https://docs.k3s.io/cli/token) travels directly between
+SSH sessions. Keep it out of source control, logs and shell history.
+
+```sh
+scp scripts/cgdesk1-join.sh cgood@192.168.1.93:/home/cgood/
+ssh cgood@192.168.1.93 'bash ~/cgdesk1-join.sh --stage'
+set -o pipefail
+ssh pi-master 'sudo -n k3s token create --ttl 1h --description cgdesk1-worker-join' |
+  ssh cgood@192.168.1.93 'umask 077 && cd ~/cgdesk1-join && cat > bootstrap-token'
+ssh -t cgood@192.168.1.93 'sudo /bin/bash /home/cgood/cgdesk1-join.sh --join'
+```
+
+The installer accepts tokens staged within the last 55 minutes. If that
+window passes before installation, repeat the token pipeline with a new
+token. If an install has already started, inspect `systemctl status k3s-agent`
+before retrying. The script refuses to overwrite existing K3s configuration.
+
+The agent registers with label `cluster.cgood.dev/compute=true` and taint
+`cluster.cgood.dev/compute=true:NoSchedule`. Workloads targeting this node
+need both a selector and a matching toleration. Node exporter already
+tolerates the taint. The [OpenTelemetry agent](../infra/monitoring-otel.tf)
+gets a matching toleration through the infrastructure deployment.
+
+From the operator's checkout, verify the node and run the network test.
+It pulls a pinned Spark image from GHCR and uses Python to test DNS and
+TCP connections to the API, Lakekeeper and SeaweedFS without data credentials.
+
+```sh
+kubectl wait --for=condition=Ready node/cgdesk1 --timeout=180s
+kubectl get node cgdesk1 -L cluster.cgood.dev/compute -o wide
+kubectl get node cgdesk1 -o jsonpath='{.spec.taints}'
+kubectl get pods -A --field-selector spec.nodeName=cgdesk1 -o wide
+kubectl create -f infra/k8s/cgdesk1-network-check.yaml
+kubectl -n default wait --for=jsonpath='{.status.phase}'=Succeeded pod/cgdesk1-network-check --timeout=600s
+kubectl -n default logs cgdesk1-network-check
+kubectl -n default delete pod cgdesk1-network-check
+```
+
+## Phase 6 — GPU scheduling
+
+The operator installed the [NVIDIA device plugin](../infra/k8s/nvidia-device-plugin.yaml)
+in `kube-system` with the upstream [v0.20.2 image](https://github.com/NVIDIA/k8s-device-plugin/releases/tag/v0.20.2)
+pinned by digest. The DaemonSet selects only the labeled `cgdesk1` host.
+Zero desired pods is expected before registration. The plugin uses K3s's
+`nvidia` RuntimeClass and the kubelet device-plugin directory. The CI
+runner does not need write access to `kube-system`.
+
+For a fresh cluster, create the plugin with
+`kubectl create -f infra/k8s/nvidia-device-plugin.yaml`. After registration,
+expect one Ready plugin, one allocatable GPU and one RTX 5070 in the
+test output. Check the test pod's events and logs before cleanup on failure.
+
+```sh
+kubectl -n kube-system rollout status ds/nvidia-device-plugin --timeout=180s
+kubectl wait --for=jsonpath='{.status.allocatable.nvidia\.com/gpu}'=1 node/cgdesk1 --timeout=180s
+kubectl create -f infra/k8s/cgdesk1-gpu-check.yaml
+kubectl -n default wait --for=jsonpath='{.status.phase}'=Succeeded pod/cgdesk1-gpu-check --timeout=300s
+kubectl -n default logs cgdesk1-gpu-check
+kubectl -n default delete pod cgdesk1-gpu-check
+```
 
 ## Remaining rollout
 

@@ -453,6 +453,12 @@ resource "helm_release" "monitoring_otel_agent" {
     yamlencode({
       fullnameOverride = "monitoring-otel-agent"
       mode             = "daemonset"
+      tolerations = [{
+        key      = "cluster.cgood.dev/compute"
+        operator = "Equal"
+        value    = "true"
+        effect   = "NoSchedule"
+      }]
       image = {
         repository = "otel/opentelemetry-collector-contrib"
         tag        = "0.159.0"
