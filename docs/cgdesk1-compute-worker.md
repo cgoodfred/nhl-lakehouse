@@ -179,10 +179,9 @@ storage after a transient zero-capacity warning at startup. The network
 test pulled the AMD64 Spark image and reached all three services below.
 
 Mimir reported node exporter up at `192.168.1.93:9100` and one allocatable
-GPU via kube-state-metrics. At join time the OpenTelemetry agent covered
-only the Pis. After deploying the [agent toleration](../infra/monitoring-otel.tf)
-through CI, verify four Ready agent pods and check logs and kubelet metrics
-for `cgdesk1`.
+GPU via kube-state-metrics. The [OpenTelemetry agent](../infra/monitoring-otel.tf)
+tolerates the compute taint. The gateway preserves node names supplied by
+agents so pod metrics retain their source node.
 
 From the operator's checkout, verify the node and run the network test.
 It pulls a pinned Spark image from GHCR and uses Python to test DNS and
@@ -227,13 +226,28 @@ kubectl -n default logs cgdesk1-gpu-check
 kubectl -n default delete pod cgdesk1-gpu-check
 ```
 
+## Phase 6.5 — Verify monitoring after Deploy
+
+Expect four Ready collectors, including one on `cgdesk1`.
+
+```sh
+kubectl -n monitoring rollout status ds/monitoring-otel-agent-agent
+kubectl -n monitoring get pods -l app.kubernetes.io/instance=monitoring-otel-agent -o wide
+```
+
+In Grafana Explore, run `count by (k8s_node_name) (k8s_pod_memory_working_set_bytes)`
+against Mimir. Confirm that each node has samples and check pod names against
+Kubernetes placement. To test Loki, repeat the network check above and query
+`{k8s_namespace_name="default", k8s_pod_name="cgdesk1-network-check"}` for
+its new connection messages. The collector tails new lines, so historical
+pod output may be absent.
+
 ## Remaining rollout
 
 - [x] Upgrade the existing cluster to the stable K3s release.
 - [x] Match the AMD64 agent version to the live control plane. Register
       `cgdesk1` as an agent with a compute label and a `NoSchedule` taint.
       Verify node readiness, pod DNS, registry access and host metrics.
-- [ ] Deploy and verify OpenTelemetry agent coverage on the compute worker.
 - [x] Verify the NVIDIA runtime in K3s containerd, configure the GPU device
       plugin and confirm a pod requesting one GPU can run `nvidia-smi`.
 - [ ] Add matching placement rules for Spark drivers and executors in the

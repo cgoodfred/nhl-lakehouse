@@ -116,9 +116,9 @@ continues to use the separate client-credentials flow above.
 
 ## Observability
 
-An OpenTelemetry Collector DaemonSet collects container logs plus selected
-kubelet pod-resource telemetry on nodes where the agent runs. A single Collector gateway
-receives OTLP, collects Kubernetes events, and scrapes annotated workloads,
+An OpenTelemetry Collector DaemonSet collects container logs and selected
+kubelet pod metrics on all four nodes. The shared gateway preserves the
+source node labels, collects Kubernetes events, and scrapes annotated workloads,
 CoreDNS, SeaweedFS, and Lakekeeper. Node exporter is the sole host-metric source
 and kube-state-metrics is the sole Kubernetes object-state source. The gateway
 applies an explicit operational metric allowlist before routing metrics to
@@ -126,8 +126,8 @@ Mimir; logs go to Loki and traces to Tempo. Grafana provisions all three data
 sources plus the external Alertmanager, and Keycloak protects the public UI.
 
 The backends run as single replicas on the Pis. SeaweedFS holds durable
-telemetry blocks. Small local-path
-PVCs hold WAL, cache, and UI state. Kube-state-metrics, node exporter, and one
+telemetry blocks. Small local-path PVCs hold WAL, cache, and UI state.
+Kube-state-metrics, node exporter, and one
 exporter for each platform Postgres database cover the infrastructure signals
 that are not emitted as OTLP.
 
@@ -205,4 +205,6 @@ Short version of "why this stack for a one-person Pi cluster":
 - **OpenTofu with K8s Secret backend** — no external state store, no cloud dependency; self-hosted runner shares state cleanly.
 - **LGTM + OpenTelemetry over Prometheus-only monitoring** — one telemetry path for metrics, logs, and traces, with monolithic backends sized for the Pi cluster rather than a production-scale distributed deployment.
 
-The whole stack is chosen so it fits inside 10 CPU / 32Gi across 3 Raspberry Pi 5s with room for future features.
+The lakehouse namespace retains its 10 CPU / 32 GiB quota after the compute
+worker joined. The [worker rollout](cgdesk1-compute-worker.md) tracks the
+Spark placement and benchmarking work.

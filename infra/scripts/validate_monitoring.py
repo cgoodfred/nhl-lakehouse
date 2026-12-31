@@ -177,6 +177,12 @@ def validate_regression_guardrails() -> None:
             "disabled target_info series": r"target_info\s*=\s*\{\s*enabled\s*=\s*false\s*\}",
             "disabled scope_info series": r"disable_scope_info\s*=\s*true",
             "serialized remote writes": r"max_batch_request_parallelism\s*=\s*1.*?remote_write_queue\s*=\s*\{.*?num_consumers\s*=\s*1",
+            "source node labels at the gateway": r'otel_gateway_config\s*=\s*\{.*?"resourcedetection/env"\s*=\s*\{\s*override\s*=\s*false\b',
+            "compute worker coverage by the OTel agent": (
+                r'fullnameOverride\s*=\s*"monitoring-otel-agent".*?tolerations\s*=\s*\[\{'
+                r'\s*key\s*=\s*"cluster\.cgood\.dev/compute"\s*operator\s*=\s*"Equal"'
+                r'\s*value\s*=\s*"true"\s*effect\s*=\s*"NoSchedule"'
+            ),
             "node-exporter as the sole host metric source": r"hostMetrics\s*=\s*\{\s*enabled\s*=\s*false\s*\}",
             "kube-state-metrics as the sole object-state source": r"clusterMetrics\s*=\s*\{\s*enabled\s*=\s*false\s*\}",
         },

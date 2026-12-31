@@ -204,6 +204,10 @@ locals {
           action = "upsert"
         }]
       }
+      # Keep the agent's node name when telemetry crosses the shared gateway.
+      "resourcedetection/env" = {
+        override = false
+      }
       "filter/metric_allowlist" = {
         error_mode = "propagate"
         metric_conditions = [
