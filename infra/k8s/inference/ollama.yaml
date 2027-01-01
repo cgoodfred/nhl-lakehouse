@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: inference
+spec:
+  replicas: 1
+  # Release the only GPU before scheduling a replacement.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: cgdesk1
+        cluster.cgood.dev/compute: "true"
+      tolerations:
+        - key: cluster.cgood.dev/compute
+          value: "true"
+          effect: NoSchedule
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+          args: ["serve"]
+          env:
+            # Local API access via kubectl port-forward only.
+            - {name: OLLAMA_HOST, value: "127.0.0.1:11434"}
+            - {name: OLLAMA_NO_CLOUD, value: "1"}
+            - {name: OLLAMA_MODELS, value: /models}
+            - {name: OLLAMA_NOPRUNE, value: "1"}
+            - {name: HOME, value: /tmp}
+            - {name: OLLAMA_CONTEXT_LENGTH, value: "8192"}
+            - {name: OLLAMA_NUM_PARALLEL, value: "1"}
+            - {name: OLLAMA_MAX_LOADED_MODELS, value: "1"}
+            - {name: OLLAMA_MAX_QUEUE, value: "4"}
+            - {name: OLLAMA_KEEP_ALIVE, value: 10m}
+          resources:
+            requests: {cpu: "1", memory: 4Gi, nvidia.com/gpu: "1"}
+            limits: {cpu: "4", memory: 12Gi, nvidia.com/gpu: "1"}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          # Only mark the pod ready with the reviewed model manifest.
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  echo '85879493124988ce76ff36a6ac583504cc8d893727db6a0c4f9992a079e6ca49  /models/manifests/registry.ollama.ai/library/qwen3.5/9b' | sha256sum -c -
+                  ollama show qwen3.5:9b >/dev/null
+            timeoutSeconds: 10
+            periodSeconds: 10
+            failureThreshold: 18
+          readinessProbe:
+            exec:
+              command: ["/bin/ollama", "list"]
+            periodSeconds: 30
+            timeoutSeconds: 10
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: models
+          hostPath: {path: /srv/models/ollama, type: Directory}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Gi}

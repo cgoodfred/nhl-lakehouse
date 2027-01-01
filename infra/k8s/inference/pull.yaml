@@ -1,0 +1,91 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ollama-pull
+  namespace: inference
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: ollama-pull
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        kubernetes.io/hostname: cgdesk1
+        cluster.cgood.dev/compute: "true"
+      tolerations:
+        - key: cluster.cgood.dev/compute
+          value: "true"
+          effect: NoSchedule
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: prepare-directory
+          image: busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+          command: [sh, -ec]
+          args:
+            - |
+              if [ "$(stat -c %u:%g /models)" = 10001:10001 ]; then exit 0; fi
+              test "$(stat -c %u /models)" = 0
+              test -z "$(ls -A /models)"
+              chmod 0700 /models
+              chown 10001:10001 /models
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"], add: ["CHOWN"]}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+      containers:
+        - name: download
+          image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              ollama serve &
+              server=$!
+              trap 'kill "$server" 2>/dev/null || true' EXIT
+              for i in $(seq 1 60); do
+                if ollama list >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              # Avoid storing progress animations or signed download URLs in Loki.
+              if ! ollama pull qwen3.5:9b >/tmp/pull.log 2>&1; then
+                echo "Model download failed" >&2
+                exit 1
+              fi
+              # Ollama embeds the registry index and manifest as additional
+              # layers in its local manifest. Pin the original and local forms.
+              digest=56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90
+              echo "$digest  /models/blobs/sha256-$digest" | sha256sum -c -
+              echo '85879493124988ce76ff36a6ac583504cc8d893727db6a0c4f9992a079e6ca49  /models/manifests/registry.ollama.ai/library/qwen3.5/9b' | sha256sum -c -
+              ollama list
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: OLLAMA_HOST, value: "127.0.0.1:11434"}
+            - {name: OLLAMA_MODELS, value: /models}
+            - {name: OLLAMA_NO_CLOUD, value: "1"}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: models
+          hostPath: {path: /srv/models/ollama, type: DirectoryOrCreate}
+        - name: tmp
+          emptyDir: {sizeLimit: 128Mi}

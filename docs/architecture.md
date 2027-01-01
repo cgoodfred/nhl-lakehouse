@@ -158,15 +158,23 @@ rules, storage allocation and verification steps.
 Spark drivers and executors run on the Ryzen CPU. Both roles mount
 `/srv/spark/nhl` from the dedicated NVMe filesystem for shuffle and spill.
 Argo's polling pods stay on the Pis. Reads and writes to bronze and the
-warehouse cross the LAN to SeaweedFS. Inference on the RTX 5070 is planned.
+warehouse cross the LAN to SeaweedFS. The [local Ollama deployment](../infra/k8s/inference/README.md)
+reserves the RTX 5070 and reads Qwen3.5 9B from `/srv/models/ollama`.
+Operators use the Kubernetes API to reach the loopback-only endpoint.
+The model has no lakehouse credentials or access to Spark scratch storage.
+For [NHL questions](../infra/k8s/inference/README.md#ask-questions-about-the-nhl-data),
+the operator's CLI reads selected games and goals through the dashboard
+reader. Model-generated queries execute against a read-only in-memory
+copy on the operator's computer. Only bounded results go back to Ollama.
 
 ### Lakehouse namespaces
 
-Three namespaces support this repo's workloads:
+Four namespaces support this repo's workloads:
 
 - **`lakehouse`** — data platform. SeaweedFS, Lakekeeper (+Postgres), Argo Workflows (+Postgres), Spark Operator + SparkApplication CRs, viz Deployment + Traefik IngressRoute, ingest backfill Jobs.
 - **`ci`** — self-hosted GitHub runner. Broad RBAC into `lakehouse` so it can `tofu apply` there.
 - **`monitoring`** — LGTM backends, OpenTelemetry collectors, Grafana, Alertmanager, and infrastructure exporters.
+- **`inference`** — operator-managed Ollama, its model download Job and network policies.
 
 Resource quota on `lakehouse`: 10 CPU / 32Gi memory / 10 PVCs / 400Gi storage. This is the constraint that forces `parallelism: 1` on `silver-full-rebuild`.
 

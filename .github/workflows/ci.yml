@@ -5,6 +5,16 @@ on:
     branches: [main]
 
 jobs:
+  nhl-questions:
+    name: Read-only NHL query checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s scripts -p test_ask_nhl.py
+
   go:
     name: Go (vet + test)
     runs-on: ubuntu-latest

@@ -11,7 +11,7 @@ has three Pi nodes and one AMD64 worker. All four nodes were Ready on
 | `pi-master` | `192.168.1.90` | ARM64 control plane | SeaweedFS master |
 | `pi-node-one` | `192.168.1.91` | ARM64 worker | SeaweedFS filer |
 | `pi-node-two` | `192.168.1.92` | ARM64 worker | SeaweedFS volume server |
-| `cgdesk1` | `192.168.1.93` | AMD64 compute worker | Spark drivers and executors, planned local inference |
+| `cgdesk1` | `192.168.1.93` | AMD64 compute worker | Spark drivers and executors, private Ollama inference |
 
 The Ubuntu 26.04 server has a Ryzen 7 9800X3D (8 cores, 16 threads),
 about 29 GiB of usable RAM, an RTX 5070, a 1 TB Lexar NM790 NVMe drive
@@ -210,7 +210,8 @@ runner does not need write access to `kube-system`.
 The GPU test requested one `nvidia.com/gpu` and ran `nvidia-smi` on
 `cgdesk1`. It exited successfully with one NVIDIA GeForce RTX 5070,
 driver 620.85.02 and 12,227 MiB of memory. The GPU was free after cleanup.
-Model inference remains a separate test.
+Once Ollama is deployed, scale it to zero before repeating this GPU
+scheduling test. Restore the replica after the test pod exits.
 
 For a fresh cluster, create the plugin with
 `kubectl create -f infra/k8s/nvidia-device-plugin.yaml`. After registration,
@@ -289,6 +290,29 @@ together in both templates and the standalone manifests. Deploy via the
 normal PR workflow. Check for partial writes and active jobs before
 resubmitting an affected run. Template updates apply to new submissions.
 
+## Phase 9 — Private local inference
+
+Spark benchmarking is deferred. The [inference runbook](../infra/k8s/inference/README.md)
+covers the operator-managed installation, chat commands and recovery.
+Ollama runs separately from Spark in `inference` and reserves one GPU.
+Only the downloader writes to `/srv/models/ollama`. The serving pod mounts
+that directory read-only and uses the `nvidia` runtime. The pod's 12 GiB
+memory limit applies to system RAM, separate from the GPU's VRAM.
+
+The [NHL question tool](../scripts/ask_nhl.py) keeps the credentials in
+the existing dashboard process environment. A fixed reader exports a
+bounded snapshot of selected games and goals columns to the operator's
+machine. The model receives the schema and filtered results over a
+temporary port forward. Model-generated SQL runs on a read-only in-memory
+copy. There is no public chat endpoint.
+
+During rollout, the replacement Ollama pod found the same Qwen3.5 9B
+manifest on disk. Ollama reported all 33 layers on the RTX 5070 and an
+8,192-token context. Cold generation took about a minute after a restart.
+With the model warm, the question tool counted 1,312 completed regular-season
+games in 2025–26 while a Spark executor was active on the same node.
+All 16 checks in the scheduled pipeline's validation step passed.
+
 ## Remaining rollout
 
 - [x] Upgrade the existing cluster to the stable K3s release.
@@ -304,6 +328,8 @@ resubmitting an affected run. Template updates apply to new submissions.
       memory, spill and network use before changing executor sizes. Keep
       [Silver parallelism at one](../workflows/README.md) under the current
       [namespace quota](../infra/namespace.tf). Adding a node leaves that quota unchanged.
-- [ ] Deploy a private inference service with the model volume mounted.
+- [x] Deploy a private inference service with the model volume mounted.
       Verify a model persists across pod restarts and test inference while
-      Spark runs. Plan read-only access to the lakehouse separately.
+      Spark runs.
+- [x] Provide operator-only read access to selected games and goals through
+      a bounded snapshot. Keep model-generated SQL out of the live catalog.
