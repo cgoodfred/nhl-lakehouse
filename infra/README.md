@@ -4,6 +4,10 @@ OpenTofu configuration for the nhl-lakehouse Pi cluster.
 
 ## Day-to-day
 
+The [local inference manifests](k8s/inference/README.md) are managed with
+`kubectl` alongside the NVIDIA device plugin. The Deploy workflow does
+not install them or require access to the `inference` namespace.
+
 Infrastructure changes go through pull requests. CI runs `tofu fmt -check`,
 `tofu validate`, offline monitoring regression checks, and `promtool` rule
 validation on each PR. These checks run on GitHub's hosted runner without
