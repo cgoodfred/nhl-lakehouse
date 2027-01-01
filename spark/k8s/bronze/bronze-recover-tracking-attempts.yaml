@@ -15,7 +15,21 @@ spec:
     type: Never
   timeToLiveSeconds: 60
 
+  volumes:
+    - name: spark-local-dir-1
+      hostPath:
+        path: /srv/spark/nhl
+        type: Directory
   driver:
+    nodeSelector:
+      cluster.cgood.dev/compute: "true"
+    tolerations:
+      - key: cluster.cgood.dev/compute
+        value: "true"
+        effect: NoSchedule
+    volumeMounts:
+      - name: spark-local-dir-1
+        mountPath: /var/data/spark-local
     cores: 2
     coreLimit: "2"
     memory: "2g"
@@ -47,6 +61,15 @@ spec:
             key: client-secret
 
   executor:
+    nodeSelector:
+      cluster.cgood.dev/compute: "true"
+    tolerations:
+      - key: cluster.cgood.dev/compute
+        value: "true"
+        effect: NoSchedule
+    volumeMounts:
+      - name: spark-local-dir-1
+        mountPath: /var/data/spark-local
     cores: 1
     coreLimit: "1"
     instances: 1

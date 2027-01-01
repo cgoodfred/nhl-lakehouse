@@ -155,10 +155,10 @@ pod successfully requested that GPU using the `nvidia` RuntimeClass.
 See the [compute worker rollout](cgdesk1-compute-worker.md) for placement
 rules, storage allocation and verification steps.
 
-Spark drivers and executors will use the Ryzen CPU and local NVMe scratch
-space. Reads and writes to the bronze and warehouse buckets will still
-cross the LAN to SeaweedFS. The inference service will use the RTX 5070
-and its own model volume. Neither workload has moved yet.
+Spark drivers and executors run on the Ryzen CPU. Both roles mount
+`/srv/spark/nhl` from the dedicated NVMe filesystem for shuffle and spill.
+Argo's polling pods stay on the Pis. Reads and writes to bronze and the
+warehouse cross the LAN to SeaweedFS. Inference on the RTX 5070 is planned.
 
 ### Lakehouse namespaces
 
@@ -183,13 +183,13 @@ Push flow:
 
 1. Push to `main` → path-filtered image builds (`build-image.yml`, `build-spark-image.yml`, `build-viz-image.yml`) push to `ghcr.io/cgoodfred/nhl-lakehouse/{ingest,spark,viz}` with `:latest` and `:${sha}` tags. Nothing is restarted or resubmitted; the images just sit in the registry.
 2. **Every** push to `main` (no paths filter) → `deploy.yml` runs `tofu plan` / `tofu apply` on the self-hosted `pi-cluster` runner. Even docs-only pushes trigger it, so shared Terraform state is touched on every merge.
-3. Every build additionally opens a `chore/pin-<component>-image` PR that rewrites the component's image references to the new SHA — viz → `infra/viz.tf`; ingest → `infra/ingest-backfill.tf`; spark → every `spark/k8s/**/*.yaml` plus `workflows/templates/silver-single-table.yaml`.
+3. Every build additionally opens a `chore/pin-<component>-image` PR that rewrites the component's image references to the new SHA — viz → `infra/viz.tf`; ingest → `infra/ingest-backfill.tf`; spark → every `spark/k8s/**/*.yaml` plus the `silver-single-table` and `tracking-ingest` WorkflowTemplates.
 
 Deploy semantics of merging a pin PR differ by component:
 
 - **Viz** — real deploy. Pin PR modifies `infra/viz.tf`, which step 2 applies; K8s Deployment rolls to the new SHA.
 - **Ingest** — intent only. Pin PR modifies `infra/ingest-backfill.tf`; step 2 applies it, but Kubernetes Jobs are immutable, so the new SHA only takes effect the next time the Job is recreated (e.g. a new `var.backfill_season`).
-- **Spark** — intent only. Pin PR modifies YAML manifests and the WorkflowTemplate. Nothing auto-applies them; operator still runs `kubectl apply -f workflows/templates/silver-single-table.yaml` (and, for standalone runs, the relevant `spark/k8s/**` manifest) for the new SHA to reach the cluster.
+- **Spark** — [OpenTofu](../infra/workflows.tf) updates the reusable Argo templates on Deploy. Subsequent submissions use the new image. Standalone manifests under `spark/k8s/` still require manual submission.
 
 `spark/k8s/**` is excluded from `build-spark-image.yml`'s path trigger so pin-PR merges don't retrigger the build.
 
@@ -206,5 +206,5 @@ Short version of "why this stack for a one-person Pi cluster":
 - **LGTM + OpenTelemetry over Prometheus-only monitoring** — one telemetry path for metrics, logs, and traces, with monolithic backends sized for the Pi cluster rather than a production-scale distributed deployment.
 
 The lakehouse namespace retains its 10 CPU / 32 GiB quota after the compute
-worker joined. The [worker rollout](cgdesk1-compute-worker.md) tracks the
-Spark placement and benchmarking work.
+worker joined. The [worker rollout](cgdesk1-compute-worker.md) tracks Spark
+placement and benchmarking.

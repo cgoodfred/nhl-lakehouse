@@ -1,6 +1,12 @@
 # Argo Workflows
 
-Argo platform configured by `infra/argo-workflows.tf`; this directory holds the WorkflowTemplate + Workflow YAML applied imperatively (mirroring the `spark/k8s/` pattern).
+[OpenTofu](../infra/workflows.tf) manages reusable WorkflowTemplates and the
+scheduled CronWorkflow through Deploy. Submit one-shot Workflows manually.
+
+The `silver-single-table` and `tracking-ingest` templates place Spark drivers
+and executors on `cgdesk1`. The Argo polling pods stay on the Pis. See
+[Phase 7](../docs/cgdesk1-compute-worker.md#phase-7--spark-placement) for
+scratch setup, placement checks and rollback.
 
 ## Layout
 
@@ -14,11 +20,8 @@ workflows/
 ## Day-to-day
 
 ```bash
-# Apply (or update) reusable WorkflowTemplates
-kubectl apply -f workflows/templates/silver-single-table.yaml
-kubectl apply -f workflows/templates/ingest-window.yaml
-kubectl apply -f workflows/templates/tracking-ingest.yaml
-kubectl apply -f workflows/templates/scheduled-pipeline.yaml
+# Verify the reusable templates after Deploy
+kubectl get workflowtemplate -n lakehouse silver-single-table tracking-ingest
 
 # Submit a one-shot Workflow and follow its progress
 argo submit -n lakehouse workflows/workflows/silver-games-example.yaml --watch
@@ -75,7 +78,7 @@ impact manifest. It now reads only the affected game partitions and performs
 an incremental game-scoped replacement; explicit full callers can still pass
 `processing_mode=full`.
 
-Per-node executor sizing mirrors the existing `spark/k8s/silver/*.yaml` manifests exactly (games/plays at 2g, players/game_rosters/teams at 1g). `parallelism: 1` serializes the DAG because the naive CPU math missed two costs — each Argo `resource:` step costs ~500m CPU on its own polling pod, and Spark Operator leaves completed driver pods around hoarding quota. First real run of the DAG (silver-full-rebuild-8dzkl) hit `SubmissionFailed` on players AND teams because their drivers requested 2c against a 9300m-used quota. The template header comment shows the corrected CPU accounting. Bump back to 2+ once the Pi quota widens or driver sizes shrink.
+Per-node executor sizing mirrors the existing `spark/k8s/silver/*.yaml` manifests exactly (games/plays at 2g, players/game_rosters/teams at 1g). `parallelism: 1` serializes the DAG because the naive CPU math missed two costs — each Argo `resource:` step costs ~500m CPU on its own polling pod, and Spark Operator leaves completed driver pods around hoarding quota. First real run of the DAG (silver-full-rebuild-8dzkl) hit `SubmissionFailed` on players AND teams because their drivers requested 2c against a 9300m-used quota. The template header comment shows the corrected CPU accounting. Keep parallelism at one under the current namespace quota, which applies across all four nodes.
 
 `silver-single-table.yaml` sets `timeToLiveSeconds: 60` on the inlined SparkApplication so completed / failed drivers get GC'd 60 seconds after any terminal state. Without this, drivers linger indefinitely, and even parallelism: 1 would eventually starve on lingering completions across runs.
 
