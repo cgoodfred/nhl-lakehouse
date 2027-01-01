@@ -11,7 +11,7 @@ has three Pi nodes and one AMD64 worker. All four nodes were Ready on
 | `pi-master` | `192.168.1.90` | ARM64 control plane | SeaweedFS master |
 | `pi-node-one` | `192.168.1.91` | ARM64 worker | SeaweedFS filer |
 | `pi-node-two` | `192.168.1.92` | ARM64 worker | SeaweedFS volume server |
-| `cgdesk1` | `192.168.1.93` | AMD64 compute worker | Reserved for Spark and local inference |
+| `cgdesk1` | `192.168.1.93` | AMD64 compute worker | Spark drivers and executors, planned local inference |
 
 The Ubuntu 26.04 server has a Ryzen 7 9800X3D (8 cores, 16 threads),
 about 29 GiB of usable RAM, an RTX 5070, a 1 TB Lexar NM790 NVMe drive
@@ -242,6 +242,53 @@ Kubernetes placement. To test Loki, repeat the network check above and query
 its new connection messages. The collector tails new lines, so historical
 pod output may be absent.
 
+## Phase 7 — Spark placement
+
+Both Spark pod roles select `cluster.cgood.dev/compute=true` and tolerate its
+`NoSchedule` taint. Only `cgdesk1` has that label. Prepare the same filesystem
+and directory before labeling another worker. The Argo polling pods, Spark
+Operator, ingest CLI and durable storage stay on the Pis. The Spark pods
+request no GPU. Executor sizes, namespace quotas and DAG concurrency are
+unchanged.
+
+The pinned Spark image runs as UID and GID 185. For a fresh worker, verify
+the mount and create only the Spark subdirectory. Run on `cgdesk1` before
+submitting any jobs.
+
+```sh
+test "$(findmnt -n -o SOURCE -M /srv/spark)" = /dev/mapper/ubuntu--vg-sparkscratch &&
+  sudo install -d -m 0700 -o 185 -g 185 /srv/spark/nhl
+stat -c '%n %a %u:%g' /srv/spark/nhl
+```
+
+The `spark-local-dir-1` volume mounts this directory at
+`/var/data/spark-local` in both pods. Spark sets `SPARK_LOCAL_DIRS` from
+the mount. The pods share the scratch filesystem and Spark creates unique
+block manager directories. Monitor free space with `df -h /srv/spark`.
+After a crash check for abandoned files before reclaiming space. Never
+clear the shared path while jobs are running.
+
+The pre-deploy Argo test used the edited single-table template with a
+temporary Python entry point. The driver and executor both ran on `cgdesk1`
+as UID 185 on the scratch device. Repartitioning 250,000 synthetic rows
+produced eight shuffle files totaling 1,270,232 bytes. A read from
+`nhl.silver.games` succeeded. No production tables were modified by the test.
+
+Run the offline check from the repo root. During a pipeline run, confirm
+that both Spark roles land on the worker and inspect the driver and
+executor logs for block manager paths under `/var/data/spark-local`.
+
+```sh
+uv run --script scripts/validate-spark-placement.py
+kubectl -n lakehouse get pods -l spark-role -o wide -w
+```
+
+If the worker is offline, new Spark pods can remain Pending. To restore
+Pi scheduling, revert the compute selector, toleration, volume and mounts
+together in both templates and the standalone manifests. Deploy via the
+normal PR workflow. Check for partial writes and active jobs before
+resubmitting an affected run. Template updates apply to new submissions.
+
 ## Remaining rollout
 
 - [x] Upgrade the existing cluster to the stable K3s release.
@@ -250,7 +297,7 @@ pod output may be absent.
       Verify node readiness, pod DNS, registry access and host metrics.
 - [x] Verify the NVIDIA runtime in K3s containerd, configure the GPU device
       plugin and confirm a pod requesting one GPU can run `nvidia-smi`.
-- [ ] Add matching placement rules for Spark drivers and executors in the
+- [x] Add matching placement rules for Spark drivers and executors in the
       [Argo templates](../workflows/templates/) and [standalone manifests](../spark/k8s/).
       Mount writable scratch storage and verify Spark uses it during a shuffle.
 - [ ] Compare equivalent runs on the Pis and the Ryzen. Measure elapsed time,

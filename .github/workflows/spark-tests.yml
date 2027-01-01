@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'spark/**'
+      - 'workflows/templates/**'
+      - 'scripts/validate-spark-placement.py'
       - '.github/workflows/spark-tests.yml'
   workflow_dispatch:
 
@@ -28,6 +30,9 @@ jobs:
           java-version: '17'
 
       - uses: astral-sh/setup-uv@v6
+
+      - name: Check Spark scheduling and scratch mounts
+        run: uv run --script ../scripts/validate-spark-placement.py
 
       - name: uv sync
         run: uv sync --group dev

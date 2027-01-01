@@ -101,7 +101,21 @@ spec:
             # soon as it sees COMPLETED/FAILED, well before the 60s TTL fires,
             # so this cleanup doesn't race the workflow status check.
             timeToLiveSeconds: 60
+            volumes:
+              - name: spark-local-dir-1
+                hostPath:
+                  path: /srv/spark/nhl
+                  type: Directory
             driver:
+              nodeSelector:
+                cluster.cgood.dev/compute: "true"
+              tolerations:
+                - key: cluster.cgood.dev/compute
+                  value: "true"
+                  effect: NoSchedule
+              volumeMounts:
+                - name: spark-local-dir-1
+                  mountPath: /var/data/spark-local
               cores: 2
               coreLimit: "2"
               memory: "2g"
@@ -113,6 +127,15 @@ spec:
                 - {name: LAKEKEEPER_CLIENT_ID,     valueFrom: {secretKeyRef: {name: lakekeeper-client-secret, key: client-id}}}
                 - {name: LAKEKEEPER_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: lakekeeper-client-secret, key: client-secret}}}
             executor:
+              nodeSelector:
+                cluster.cgood.dev/compute: "true"
+              tolerations:
+                - key: cluster.cgood.dev/compute
+                  value: "true"
+                  effect: NoSchedule
+              volumeMounts:
+                - name: spark-local-dir-1
+                  mountPath: /var/data/spark-local
               cores: {{inputs.parameters.executor_cores}}
               coreLimit: "{{inputs.parameters.executor_core_limit}}"
               instances: {{inputs.parameters.executor_instances}}

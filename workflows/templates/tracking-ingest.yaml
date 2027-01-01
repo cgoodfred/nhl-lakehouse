@@ -40,7 +40,21 @@ spec:
             sparkVersion: "3.5.7"
             restartPolicy: {type: Never}
             timeToLiveSeconds: 60
+            volumes:
+              - name: spark-local-dir-1
+                hostPath:
+                  path: /srv/spark/nhl
+                  type: Directory
             driver:
+              nodeSelector:
+                cluster.cgood.dev/compute: "true"
+              tolerations:
+                - key: cluster.cgood.dev/compute
+                  value: "true"
+                  effect: NoSchedule
+              volumeMounts:
+                - name: spark-local-dir-1
+                  mountPath: /var/data/spark-local
               cores: 2
               coreLimit: "2"
               memory: 2g
@@ -49,10 +63,19 @@ spec:
                 - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: ingest-s3-creds, key: access_key}}}
                 - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: ingest-s3-creds, key: secret_key}}}
                 - {name: AWS_REGION, value: us-east-1}
-                - {name: AWS_ENDPOINT_URL_S3, value: http://seaweedfs-s3.lakehouse.svc.cluster.local:8333}
+                - {name: AWS_ENDPOINT_URL_S3, value: "http://seaweedfs-s3.lakehouse.svc.cluster.local:8333"}
                 - {name: LAKEKEEPER_CLIENT_ID, valueFrom: {secretKeyRef: {name: lakekeeper-client-secret, key: client-id}}}
                 - {name: LAKEKEEPER_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: lakekeeper-client-secret, key: client-secret}}}
             executor:
+              nodeSelector:
+                cluster.cgood.dev/compute: "true"
+              tolerations:
+                - key: cluster.cgood.dev/compute
+                  value: "true"
+                  effect: NoSchedule
+              volumeMounts:
+                - name: spark-local-dir-1
+                  mountPath: /var/data/spark-local
               cores: 1
               coreLimit: "1"
               instances: 1
